@@ -106,7 +106,9 @@ agent = create_agent(
 
 # %%
 # Print the agent graph as Mermaid text. This also works in a terminal.
+from IPython.display import Image, display
 print(agent.get_graph(xray=True).draw_mermaid())
+display(Image(agent.get_graph().draw_mermaid_png()))
 
 # %% [markdown]
 # Run some queries. Notice:

@@ -51,7 +51,8 @@ class FixedWorkflowTests(unittest.TestCase):
 
     def test_sql_runs_in_fixed_order_and_limits_rows(self):
         graph = lesson.build_graph(
-            model("SELECT Name FROM Artist", "The first five artists are listed.")
+            model("SELECT Name FROM Artist", "The first five artists are listed."),
+            max_rows=5,
         )
         updates = list(graph.stream(
             {"question": "List artists."},
@@ -66,10 +67,19 @@ class FixedWorkflowTests(unittest.TestCase):
             updates[3]["execute_sql"]["rows"],
             [("Artist 1",), ("Artist 2",), ("Artist 3",), ("Artist 4",), ("Artist 5",)],
         )
+        self.assertTrue(updates[3]["execute_sql"]["truncated"])
         self.assertEqual(
             updates[-1]["summarize"]["answer"],
             "The first five artists are listed.",
         )
+
+    def test_sql_returns_all_rows_within_default_limit(self):
+        graph = lesson.build_graph(
+            model("SELECT Name FROM Artist", "All eight artists are listed.")
+        )
+        result = graph.invoke({"question": "List artists."}, context=self.context)
+        self.assertEqual(len(result["rows"]), 8)
+        self.assertFalse(result["truncated"])
 
     def test_sql_rejects_writes_and_stops_after_two_attempts(self):
         llm = model("DELETE FROM Artist", "DELETE FROM Artist")
