@@ -62,7 +62,10 @@ The example supports SQLite database files.
 Separate connections use `mode=ro`. SQLite authorization rejects write operations.
 Each query must be one `SELECT` or read-only `WITH` statement of at most 4096 characters.
 Validation compiles the query with `EXPLAIN`. Execution applies the checks again.
-Results contain at most five rows, with text values shortened to 300 characters.
+In `L1_fast_agent_llm.py`, results contain at most `max_rows` rows. The default is 50.
+Set the limit with `build_graph(model, max_rows=...)`.
+If more rows exist, the state sets `truncated` to `True`, and the answer says the list is partial.
+Text values are shortened to 300 characters.
 A progress handler stops long queries after roughly 100,000 SQLite virtual-machine operations.
 
 ## Check the example offline

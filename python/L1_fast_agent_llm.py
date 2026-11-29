@@ -28,11 +28,12 @@ RuntimeContext = SQLContext
 # The model returns SQL text. Python chooses the next state.
 # Validation and execution enforce read-only access independently of the prompt.
 # At most two SQL drafts are requested by default.
+# At most max_rows rows are returned. The answer says when rows were cut off.
 
 # %%
-def build_graph(model, *, checkpointer=None, max_attempts=2):
-    """Build a fixed SQL workflow with bounded correction attempts."""
-    nodes = SQLNodes(model, max_attempts=max_attempts)
+def build_graph(model, *, checkpointer=None, max_attempts=2, max_rows=50):
+    """Build a fixed SQL workflow with bounded correction attempts and rows."""
+    nodes = SQLNodes(model, max_attempts=max_attempts, max_rows=max_rows)
     builder = StateGraph(SQLState, context_schema=SQLContext)
     builder.add_node("prepare", nodes.prepare)
     builder.add_node("generate_sql", nodes.generate_sql)
@@ -60,11 +61,15 @@ def build_graph(model, *, checkpointer=None, max_attempts=2):
 # Run this cell and the next cells in order for the live lesson.
 
 # %%
+from IPython.display import Image, display
+
 if __name__ == "__main__":
     llm = create_workflow_model()
     db = SQLDatabase.from_uri(f"sqlite:///{(LESSON_DIR / 'Chinook.db').as_posix()}")
     graph = build_graph(llm)
     print(graph.get_graph().draw_mermaid())
+    display(Image(graph.get_graph().draw_mermaid_png()))
+
 
 # %%
 if __name__ == "__main__":
@@ -74,13 +79,19 @@ if __name__ == "__main__":
         "Please list all of the tables",
     ]
     for question in questions:
-        print(f"\nQuestion: {question}")
-        for update in graph.stream(
+        # invoke returns the final state after the graph ends.
+        result = graph.invoke(
             {"question": question}, context=SQLContext(db=db),
-            config={"recursion_limit": 20}, stream_mode="updates",
-        ):
-            for node, changes in update.items():
-                print(f"\nNode: {node}")
-                for field in ("attempts", "sql", "error", "rows", "answer"):
-                    if field in changes:
-                        print(f"{field}: {changes[field]}")
+            config={"recursion_limit": 20},
+        )
+        print(f"\nQuestion: {question}")
+        print(f"SQL: {result['sql']}")
+        # The stop node and a failed summary both leave a non-empty error.
+        if result["error"]:
+            print(f"FAILED after {result['attempts']} attempt(s): {result['error']}")
+            continue
+        if result["truncated"]:
+            print(f"Note: more than {len(result['rows'])} rows exist. The answer is partial.")
+        print(f"Answer: {result['answer']}")
+
+# %%

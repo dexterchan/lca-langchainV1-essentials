@@ -162,6 +162,53 @@ This note records the current code and documentation. The experiment's live resu
 Related files: `README.md`, `L1_fast_agent_llm.py`, `LLM_WORKFLOWS.md`, and `tests/test_l1_fast_agent_state.py`.
 `L1_fast_agent_llm.py` demonstrates a separate fixed SQL workflow.
 
+### LangGraph debugger gotchas
+
+The Studio Chat tab sends `messages`. The Graph tab accepts an explicit `question`.
+The original classifier read `state["question"]` directly.
+Chat input therefore caused `KeyError: 'question'` before any model call.
+
+Accepted inputs:
+
+- Graph: `{"question": "Recommend an album for a quiet evening."}`
+- Chat: `{"messages": [{"role": "user", "content": "Recommend an album for a quiet evening."}]}`
+
+`QuestionInput` declares both fields as optional because each input form can supply only one.
+`prepare_question` validates that a non-empty question exists before `classify_question` runs.
+If both inputs contain a new question, the new user message takes priority.
+
+| Gotcha | Cause | Keep this fix |
+| --- | --- | --- |
+| Chat raises `KeyError: 'question'`. | Chat supplies `messages`, not `question`. | Run `prepare_question` before `classify_question`. Keep internal state fields outside `QuestionInput`. |
+| An edited message uses the old question. | `add_messages` replaces messages with the same ID. An ID alone cannot detect changed text. | Compare both `question_message_id` and `question_message_text`. |
+| A new question inherits earlier clarification replies. | The same thread retains state between runs. | Clear clarification state in `prepare_question`. A `Command(resume=reply)` must skip preparation and preserve the original question. |
+| Chat shows the user question twice. | Nested agents return their own input `HumanMessage`. | Exclude the nested input message from answer-branch updates. Preserve the original Chat message. |
+| Server schemas fail for `SQLDatabase`. | A Python database object cannot form the required JSON context schema. | Bind the database through `build_graph(db=...)` for Studio. Direct Python runs can still use `RuntimeContext(db=...)`. |
+| Schema requests raise `BlockingError: Blocking call to sqlite3.Connection.rollback`. | Synchronous database setup runs on the server's event loop. | Keep `build_studio_graph` asynchronous. Run database and model setup through `asyncio.to_thread`. |
+| A graph with a custom checkpointer fails local API loading. | LangGraph API manages persistence and rejects unnecessary custom persistence in local development. | Export the Studio graph with `checkpointer=False`. The server supplies its checkpointer. |
+
+LangGraph calls the Studio factory for each graph load, including schema reads and resumed runs.
+Dependencies are shared within each returned graph.
+Do not rely on one model or database instance surviving across server requests.
+The server's thread state preserves clarification progress.
+
+To use the updated debugger:
+
+1. Start or restart the server from the `python` directory:
+
+   ```bash
+   uv run langgraph dev --config langgraph.json
+   ```
+
+2. Reload Studio and select `music_question`.
+3. Open a new thread after updating the graph, then submit the question in Chat or Graph.
+4. Resume a clarification in the same thread with its reply.
+
+Startup and schema checks alone did not detect the Chat input mismatch.
+Keep the message-only regression tests and check a real API run with Chat-shaped input.
+The recorded checks used simulated model replies, real SQLite queries, and real Markdown tools.
+Those checks do not establish that live model calls or the browser UI passed.
+
 ### Continue the experiment
 
 1. Read `L1_fast_agent_state.py` and the music graph section in `README.md`.

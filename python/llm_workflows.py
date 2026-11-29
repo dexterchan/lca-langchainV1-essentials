@@ -46,6 +46,7 @@ class SQLState(TypedDict, total=False):
     sql: str
     rows: list
     columns: list[str]
+    truncated: bool
     answer: str
     error: str
     attempts: int
@@ -101,15 +102,15 @@ def validate_query(db, query, allowed_tables=None):
         connection.execute("EXPLAIN " + query).fetchall()
 
 
-def read_query(db, query, allowed_tables=None):
-    """Execute a checked read-only query and return at most five rows."""
+def read_query(db, query, allowed_tables=None, max_rows=MAX_ROWS):
+    """Execute a checked read-only query and return at most max_rows rows."""
     validate_query(db, query, allowed_tables)
     with read_connection(db, allowed_tables) as connection:
         cursor = connection.execute(query)
         columns = [column[0] for column in cursor.description]
         rows = [
             tuple(value[:300] if isinstance(value, str) else value for value in row)
-            for row in cursor.fetchmany(MAX_ROWS)
+            for row in cursor.fetchmany(max_rows)
         ]
     return columns, rows
 
@@ -117,10 +118,13 @@ def read_query(db, query, allowed_tables=None):
 class SQLNodes:
     """Implement SQL tasks while the lesson file defines every graph edge."""
 
-    def __init__(self, model, *, max_attempts=2, restrict_tables=False):
-        """Set the model, attempt limit, and optional public table policy."""
+    def __init__(self, model, *, max_attempts=2, restrict_tables=False, max_rows=MAX_ROWS):
+        """Set the model, attempt limit, row limit, and optional public table policy."""
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1.")
+        if max_rows < 1:
+            raise ValueError("max_rows must be at least 1.")
+        self.max_rows = max_rows
         self.model = model
         self.max_attempts = max_attempts
         self.restrict_tables = restrict_tables
@@ -143,7 +147,7 @@ class SQLNodes:
             if definition and (allowed is None or name in allowed)
         )
         updates = {
-            "schema": schema, "sql": "", "rows": [], "columns": [],
+            "schema": schema, "sql": "", "rows": [], "columns": [], "truncated": False,
             "answer": "", "error": "", "attempts": 0, "approval": "",
         }
         if allowed is not None:
@@ -156,7 +160,11 @@ class SQLNodes:
         instructions = (
             "Return exactly one SQLite SELECT or read-only WITH query. "
             "Return SQL only. Do not request tools or choose workflow steps. "
-            "Use only the supplied schema. Prefer explicit columns and LIMIT 5."
+            "Use only the supplied schema. Prefer explicit columns. "
+            f"At most {self.max_rows} rows are returned. "
+            "For a question that asks for the top, most, least, or 'which' item, "
+            "do not use LIMIT 1. Sort the rows and use LIMIT 5, "
+            "so the answer can show the leader and the next items."
         )
         request = f"Schema:\n{state['schema']}\n\nQuestion: {state['question']}"
         if state["error"]:
@@ -188,13 +196,18 @@ class SQLNodes:
     def execute_sql(self, state: SQLState, runtime: Runtime[SQLContext]):
         """Run the validated query with database-level read-only controls."""
         try:
+            # Read one extra row to detect that the result was cut off.
             columns, rows = read_query(
                 runtime.context.db, state["sql"],
-                self.allowed_tables(runtime.context),
+                self.allowed_tables(runtime.context), max_rows=self.max_rows + 1,
             )
-            return {"columns": columns, "rows": rows, "error": ""}
+            truncated = len(rows) > self.max_rows
+            return {
+                "columns": columns, "rows": rows[:self.max_rows],
+                "truncated": truncated, "error": "",
+            }
         except (ValueError, sqlite3.Error) as exception:
-            return {"columns": [], "rows": [], "error": str(exception)}
+            return {"columns": [], "rows": [], "truncated": False, "error": str(exception)}
 
     def route(self, state: SQLState):
         """Choose success, retry, or stop using code and an attempt counter."""
@@ -207,12 +220,19 @@ class SQLNodes:
         response = self.model.invoke([
             SystemMessage(content=(
                 "Answer the question using only the supplied SQL results. "
-                "Results may be truncated to five rows. Do not call a partial list complete. "
+                "If truncated is true, more rows exist than shown. "
+                "Then say that the list is partial and do not call it complete. "
+                "Start with the direct answer. If there are several ranked rows, "
+                "then show them in a small Markdown table. "
+                "Make numbers easy to read: use thousands separators, "
+                "round to at most two decimals, and add a converted unit when it helps, "
+                "for example milliseconds as minutes. Keep the original unit as well. "
                 "Do not request tools or propose workflow steps."
             )),
             HumanMessage(content=json.dumps({
                 "question": state["question"], "sql": state["sql"],
-                "columns": state["columns"], "rows": state["rows"], "row_limit": MAX_ROWS,
+                "columns": state["columns"], "rows": state["rows"], "row_limit": self.max_rows,
+                "truncated": state.get("truncated", False),
             }, default=str)),
         ])
         try:
