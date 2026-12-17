@@ -25,11 +25,47 @@ if str(LESSON_DIR) not in sys.path:
 
 from llm import create_model
 from env_utils import doublecheck_env
+from tracing import flush_traces, report_tracing_status
 
-llm = create_model()
+llm = create_model()  # This also loads python/.env, including the LangSmith settings.
 
 # Check and print results
 doublecheck_env(str(LESSON_DIR / "example.env"))
+report_tracing_status()
+
+# %% [markdown]
+# ## LangSmith tracing
+# Tracing turns on when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set.
+# Set them in the environment or `python/.env`. `LANGSMITH_PROJECT` is optional.
+#
+# Each `invoke` call becomes one root trace. An interrupt ends the first trace.
+# Each human decision then starts a new trace named `L9_HITL_resume`.
+# The shared `thread_id` links these traces in the LangSmith Threads view.
+# In LangSmith, filter by the tag `l9-hitl`.
+# The metadata field `decision` shows `approve` or `reject` on resumed runs.
+
+# %%
+from uuid import uuid4
+
+TRACE_NAME = "L9_HITL"
+TRACE_TAG = "l9-hitl"
+
+
+def trace_config(question: str, thread_id: str, decision: str | None = None) -> dict:
+    """Return a RunnableConfig that labels one run. Pass `decision` when resuming."""
+    run_id = uuid4()  # Each invoke needs its own run ID, even in the same thread.
+    print(f"Trace run ID: {run_id}")
+    metadata = {"app": TRACE_NAME, "question": question, "thread_id": thread_id}
+    if decision is not None:
+        metadata["decision"] = decision
+    return {
+        "configurable": {"thread_id": thread_id},
+        "run_id": run_id,
+        "run_name": TRACE_NAME if decision is None else f"{TRACE_NAME}_resume",
+        "tags": [TRACE_TAG],
+        "metadata": metadata,
+    }
+
 
 # %%
 from sql_db import SQLDatabase
@@ -98,11 +134,12 @@ from langgraph.types import Command
 
 question = "What are the names of all the employees?"
 
-config = {"configurable": {"thread_id": "1"}}
+# A unique ID keeps separate script runs apart in LangSmith.
+thread_id = str(uuid4())
 
 result = agent.invoke(
     {"messages": [{"role": "user", "content": question}]},
-    config=config,
+    config=trace_config(question, thread_id),
     context=RuntimeContext(db=db)
 )
 
@@ -119,7 +156,7 @@ if "__interrupt__" in result:
                 "decisions": [{"type": "reject", "message": "the database is offline."}]
             }
         ),
-        config=config,  # Same thread ID to resume the paused conversation
+        config=trace_config(question, thread_id, decision="reject"),  # Same thread ID to resume the paused conversation
         context=RuntimeContext(db=db),
     )
     print(f"\033[1;3;31m{80 * '-'}\033[0m")
@@ -127,11 +164,11 @@ if "__interrupt__" in result:
 print(result["messages"][-1].content)
 
 # %%
-config = {"configurable": {"thread_id": "2"}}
+thread_id = str(uuid4())
 
 result = agent.invoke(
     {"messages": [{"role": "user", "content": question}]},
-    config=config,
+    config=trace_config(question, thread_id),
     context=RuntimeContext(db=db)
 )
 
@@ -146,7 +183,7 @@ while "__interrupt__" in result:
         Command(
             resume={"decisions": [{"type": "approve"}]}
         ),
-        config=config,  # Same thread ID to resume the paused conversation
+        config=trace_config(question, thread_id, decision="approve"),  # Same thread ID to resume the paused conversation
         context=RuntimeContext(db=db),
     )
 
@@ -154,3 +191,5 @@ for msg in result["messages"]:
     msg.pretty_print()
 
 # %%
+# Send any waiting traces to LangSmith before the script ends.
+flush_traces()

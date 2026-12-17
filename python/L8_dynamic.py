@@ -17,6 +17,8 @@ See README.md for uv setup and terminal commands.
 import sys
 from pathlib import Path
 
+from langchain_core.messages import HumanMessage
+
 # Find the lesson files from the script or the interactive working folder.
 LESSON_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 if not (LESSON_DIR / "env_utils.py").is_file():
@@ -26,11 +28,45 @@ if str(LESSON_DIR) not in sys.path:
 
 from llm import create_model
 from env_utils import doublecheck_env
+from tracing import flush_traces, report_tracing_status
 
-llm = create_model()
+llm = create_model()  # This also loads python/.env, including the LangSmith settings.
 
 # Check and print results
 doublecheck_env(str(LESSON_DIR / "example.env"))
+report_tracing_status()
+
+# %% [markdown]
+# ## LangSmith tracing
+# Tracing turns on when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set.
+# Set them in the environment or `python/.env`. `LANGSMITH_PROJECT` is optional.
+#
+# Each question becomes one root trace named `L8_dynamic`.
+# In LangSmith, filter by the tag `l8-dynamic`.
+# The metadata field `is_employee` shows which prompt the agent used.
+
+# %%
+from uuid import uuid4
+
+TRACE_NAME = "L8_dynamic"
+TRACE_TAG = "l8-dynamic"
+
+
+def trace_config(question: str, is_employee: bool) -> dict:
+    """Return a RunnableConfig that names, tags, and labels one question's trace."""
+    run_id = uuid4()
+    print(f"Trace run ID: {run_id}")
+    return {
+        "run_id": run_id,
+        "run_name": TRACE_NAME,
+        "tags": [TRACE_TAG],
+        "metadata": {
+            "app": TRACE_NAME,
+            "question": question,
+            "is_employee": is_employee,
+        },
+    }
+
 
 # %%
 from sql_db import SQLDatabase
@@ -110,18 +146,24 @@ question = "What is the most costly purchase by Frank Harris?"
 for step in agent.stream(
     {"messages": [{"role": "user", "content": question}]},
     context=RuntimeContext(is_employee=False, db=db),
+    config=trace_config(question, is_employee=False),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
 
 # %%
+from langchain_core.messages import HumanMessage
+
 question = "What is the most costly purchase by Frank Harris?"
 
 for step in agent.stream(
-    {"messages": [{"role": "user", "content": question}]},
+    {"messages": [HumanMessage(content=question)]},
     context=RuntimeContext(is_employee=True, db=db),
+    config=trace_config(question, is_employee=True),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
 
 # %%
+# Send any waiting traces to LangSmith before the script ends.
+flush_traces()

@@ -127,7 +127,7 @@ agent = create_agent(
 )
 
 # %%
-result = agent.invoke({"messages": "Please write me a poem"})
+result = agent.invoke({"messages": [HumanMessage(content="Please write me a poem")]})
 
 # %%
 print(result["messages"][-1].content)
@@ -136,7 +136,7 @@ print(result["messages"][-1].content)
 print(len(result["messages"]))
 
 # %%
-for i, msg in enumerate(result["messages"]):
+for  msg in (result["messages"]):
     msg.pretty_print()
 
 # %% [markdown]

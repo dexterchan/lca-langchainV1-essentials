@@ -103,7 +103,7 @@ with ThreadPoolExecutor(max_workers=1) as executor:
     result = executor.submit(
         asyncio.run,
         agent_with_mcp.ainvoke(
-            {"messages": [{"role": "user", "content": "What's the time in SF right now?"}]}
+            {"messages": [{"role": "user", "content": "What's the time in HK right now?"}]}
         ),
     ).result()
 for msg in result["messages"]:

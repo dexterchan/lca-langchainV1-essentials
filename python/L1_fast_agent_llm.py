@@ -20,8 +20,10 @@ from langgraph.graph import END, START, StateGraph
 from llm import create_workflow_model
 from llm_workflows import SQLContext, SQLNodes, SQLState
 from sql_db import SQLDatabase
+from tracing import flush_traces, report_tracing_status, trace_config
 
 RuntimeContext = SQLContext
+APP_NAME = "L1_fast_agent_llm"  # Name of this app in LangSmith traces.
 
 # %% [markdown]
 # ## Define every node and edge
@@ -64,7 +66,8 @@ def build_graph(model, *, checkpointer=None, max_attempts=2, max_rows=50):
 from IPython.display import Image, display
 
 if __name__ == "__main__":
-    llm = create_workflow_model()
+    llm = create_workflow_model()  # This also loads python/.env, including LangSmith.
+    report_tracing_status()
     db = SQLDatabase.from_uri(f"sqlite:///{(LESSON_DIR / 'Chinook.db').as_posix()}")
     graph = build_graph(llm)
     print(graph.get_graph().draw_mermaid())
@@ -82,7 +85,7 @@ if __name__ == "__main__":
         # invoke returns the final state after the graph ends.
         result = graph.invoke(
             {"question": question}, context=SQLContext(db=db),
-            config={"recursion_limit": 20},
+            config={"recursion_limit": 20, **trace_config(APP_NAME, question)},
         )
         print(f"\nQuestion: {question}")
         print(f"SQL: {result['sql']}")
@@ -93,5 +96,7 @@ if __name__ == "__main__":
         if result["truncated"]:
             print(f"Note: more than {len(result['rows'])} rows exist. The answer is partial.")
         print(f"Answer: {result['answer']}")
+    # Send any waiting traces to LangSmith before the script ends.
+    flush_traces()
 
 # %%

@@ -21,6 +21,8 @@ See README.md for uv setup and terminal commands.
 import sys
 from pathlib import Path
 
+from langchain_core.messages.human import HumanMessage
+
 # Find the lesson files from the script or the interactive working folder.
 LESSON_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 if not (LESSON_DIR / "env_utils.py").is_file():
@@ -80,9 +82,7 @@ agent = create_agent(
 # This invokes your calculator tool.
 
 # %%
-result = agent.invoke(
-    {"messages": [{"role": "user", "content": "what is 3.1125 * 4.1234"}]}
-)
+result = agent.invoke({"messages": [HumanMessage(content="Pwhat is 3.1125 * 4.1234")]})
 print(result["messages"][-1].content)
 
 # %% [markdown]
@@ -93,14 +93,14 @@ print(result["messages"][-1].content)
 # This may not  invoke your calculator tool because the inputs are integers.  (results vary from run to run)
 
 # %%
-result = agent.invoke({"messages": [{"role": "user", "content": "what is 3 * 4"}]})
+result = agent.invoke({"messages": [HumanMessage(content="What is 3 * 4")]})
 print(result["messages"][-1].content)
 
 # %% [markdown]
 # This often does not invoke the tool though the input are real numbers. (results vary from run to run)
 
 # %%
-result = agent.invoke({"messages": [{"role": "user", "content": "what is 3.0 * 4.0"}]})
+result = agent.invoke({"messages": [HumanMessage(content="What is 3.0 * 4.0")]})
 print(result["messages"][-1].content)
 
 # %% [markdown]

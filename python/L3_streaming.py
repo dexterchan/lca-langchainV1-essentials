@@ -39,7 +39,7 @@ doublecheck_env(str(LESSON_DIR / "example.env"))
 
 # %%
 from langchain.agents import create_agent
-
+from langchain_core.tools import tool
 # %%
 agent = create_agent(
     model=llm,
@@ -84,7 +84,7 @@ for token, metadata in agent.stream(
 from langchain.agents import create_agent
 from langgraph.config import get_stream_writer
 
-
+@tool
 def get_weather(city: str) -> str:
     """Get weather for a given city."""
     writer = get_stream_writer()
@@ -97,13 +97,23 @@ def get_weather(city: str) -> str:
 agent = create_agent(
     model=llm,
     tools=[get_weather],
+    system_prompt="You are a helpful assistant that can get the weather for a given city. trust the tool given",
 )
 
 for chunk in agent.stream(
     {"messages": [{"role": "user", "content": "What is the weather in SF?"}]},
-    stream_mode=["values", "custom"],
-):
-    print(chunk)
+    #stream_mode=["values", "custom"],
+    stream_mode=["messages", "custom"],
+):  
+    # if type(chunk[-1]) == str:
+    #     print(f"{chunk[-1]}", end="")
+    # else:
+    #     print(f"{chunk[-1]["messages"][-1].content}", end="")
+    if type(chunk[-1][0]) == str:
+        print(f"{chunk[-1][0]}", end="")
+    else:
+        print(f"{chunk[-1][0].content}", end="")
+    
 
 # %%
 for chunk in agent.stream(

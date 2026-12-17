@@ -28,11 +28,41 @@ if str(LESSON_DIR) not in sys.path:
 
 from llm import create_model
 from env_utils import doublecheck_env
+from tracing import flush_traces, report_tracing_status
 
-llm = create_model()
+llm = create_model()  # This also loads python/.env, including the LangSmith settings.
 
 # Check and print results
 doublecheck_env(str(LESSON_DIR / "example.env"))
+report_tracing_status()
+
+# %% [markdown]
+# ## LangSmith tracing
+# Tracing turns on when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set.
+# Set them in the environment or `python/.env`. `LANGSMITH_PROJECT` is optional.
+#
+# Each example becomes one root trace named `L7_structuredOutput`.
+# In LangSmith, filter by the tag `l7-structured-output`.
+# The metadata field `schema_type` shows which example made the trace.
+
+# %%
+from uuid import uuid4
+
+TRACE_NAME = "L7_structuredOutput"
+TRACE_TAG = "l7-structured-output"
+
+
+def trace_config(schema_type: str) -> dict:
+    """Return a RunnableConfig that names, tags, and labels one example's trace."""
+    run_id = uuid4()
+    print(f"Trace run ID: {run_id}")
+    return {
+        "run_id": run_id,
+        "run_name": TRACE_NAME,
+        "tags": [TRACE_TAG],
+        "metadata": {"app": TRACE_NAME, "schema_type": schema_type},
+    }
+
 
 # %% [markdown]
 # ## Structured Output Example
@@ -56,7 +86,8 @@ five, five, five, one two three, four, five, six seven. Did you get that?
 And, his email was john at example.com. He wanted to order 50 boxes of Captain Crunch."""
 
 result = agent.invoke(
-    {"messages": [{"role": "user", "content": recorded_conversation}]}
+    {"messages": [{"role": "user", "content": recorded_conversation}]},
+    config=trace_config("TypedDict"),
 )
 
 pp(result["structured_response"])
@@ -88,9 +119,14 @@ five, five, five, one two three, four, five, six seven. Did you get that?
 And, his email was john at example.com. He wanted to order 50 boxes of Captain Crunch."""
 
 result = agent.invoke(
-    {"messages": [{"role": "user", "content": recorded_conversation}]}
+    {"messages": [{"role": "user", "content": recorded_conversation}]},
+    config=trace_config("pydantic"),
 )
 
 pp(result["structured_response"])
+
+# %%
+# Send any waiting traces to LangSmith before the script ends.
+flush_traces()
 
 # %%

@@ -161,7 +161,7 @@ for step in agent.stream(
 # Now that there is memory, check the agents recall!
 
 # %%
-question = "Your Question Here?"
+question = "what was my last Question Here?"
 steps = []
 
 for step in agent.stream(

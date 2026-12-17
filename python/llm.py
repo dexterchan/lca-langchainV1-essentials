@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 LESSON_DIR = Path(__file__).resolve().parent
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -20,7 +21,7 @@ def create_model(*, env_path: str | Path | None = None, **model_options) -> Chat
     return ChatOpenAI(
         model=os.getenv("LLM_MODEL", DEFAULT_MODEL),
         base_url=OPENROUTER_BASE_URL,
-        api_key=key,
+        api_key=SecretStr(key),
         **model_options,
     )
 

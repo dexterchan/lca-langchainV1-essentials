@@ -28,8 +28,12 @@ if str(LESSON_DIR) not in sys.path:
 
 from env_utils import doublecheck_env, doublecheck_pkgs
 from llm import create_model
+from tracing import flush_traces, report_tracing_status, trace_config
 
-llm = create_model()
+APP_NAME = "L1_fast_agent"  # Name of this app in LangSmith traces.
+
+llm = create_model()  # This also loads python/.env, including the LangSmith settings.
+report_tracing_status()
 
 # Check and print results
 doublecheck_env(str(LESSON_DIR / "example.env"))  # check environmental variables
@@ -124,6 +128,7 @@ question = "Which table has the largest number of entries?"
 for step in agent.stream(
     {"messages": question},
     context=RuntimeContext(db=db),
+    config=trace_config(APP_NAME, question),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
@@ -134,6 +139,7 @@ question = "Which genre on average has the longest tracks?"
 for step in agent.stream(
     {"messages": question},
     context=RuntimeContext(db=db),
+    config=trace_config(APP_NAME, question),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
@@ -144,6 +150,7 @@ question = "Please list all of the tables"
 for step in agent.stream(
     {"messages": question},
     context={"db": db},
+    config=trace_config(APP_NAME, question),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
@@ -157,9 +164,14 @@ question = "TRY YOUR OWN QUERY HERE"
 for step in agent.stream(
     {"messages": question},
     context={"db": db},
+    config=trace_config(APP_NAME, question),
     stream_mode="values",
 ):
     step["messages"][-1].pretty_print()
+
+# %%
+# Send any waiting traces to LangSmith before the script ends.
+flush_traces()
 
 # %% [markdown]
 # ### Let's try this in Studio
